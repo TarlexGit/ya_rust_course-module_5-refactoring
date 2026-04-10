@@ -1,0 +1,34 @@
+Бенчмарки ДО оптимизации — реальный прогон criterion
+=====================================================
+Команда: cargo bench --bench broken_before
+Платформа: macOS (Apple Silicon, aarch64)
+
+Реализации: broken_before.rs — inline-версии сломанных алгоритмов
+(sum_even с ручным циклом без unsafe UB, broken_fib рекурсивный O(2^n),
+broken_dedup с Vec::contains + sort_unstable на каждой вставке).
+
+sum_even_BEFORE         time:   [6.5662 µs 6.6057 µs 6.6614 µs]
+Found 4 outliers among 100 measurements (4.00%)
+
+slow_fib_BEFORE_n20     time:   [307.99 ps 309.47 ps 311.24 ps]
+Found 5 outliers among 100 measurements (5.00%)
+(!) LLVM-оптимизатор вычислил broken_fib(20) во время компиляции (constant folding).
+    Это означает, что реальное время выполнения рекурсивного fib(20) ≈ 0 в release —
+    компилятор устранил всю рекурсию. Для fib(32) runtime составил бы >10^8 вызовов.
+    Сравнение с итеративной версией (13 ns, n=32) представлено аналитически в baseline_before.txt.
+
+slow_dedup_BEFORE       time:   [5.3730 ms 5.4097 ms 5.4691 ms]
+Found 2 outliers among 100 measurements (2.00%)
+
+---
+
+Сравнение с оптимизированными версиями (из logs.md, cargo bench --bench criterion):
+
+sum_even_broken (после)    time:   [6.5886 µs 6.6335 µs 6.7095 µs]
+slow_fib_broken (после)    time:   [13.130 ns 13.217 ns 13.302 ns]
+slow_dedup_broken (после)  time:   [63.239 µs 63.363 µs 63.499 µs]
+
+Итог:
+  sum_even:  ~1x (UB-фикс без изменения алгоритма, O(n)→O(n))
+  slow_fib:  демонстрируется аналитически (O(2^n)→O(n))
+  slow_dedup: 5.4 ms → 63 µs ≈ 86x ускорение (O(n² log n)→O(n log n))

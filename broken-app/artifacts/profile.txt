@@ -1,0 +1,77 @@
+Профилирование broken-app — горячие точки
+==========================================
+Инструменты: cargo bench (criterion) + baseline harness
+Платформа: macOS (Apple Silicon, aarch64)
+
+Примечание по платформе:
+  perf недоступен на macOS; flamegraph через dtrace требует SIP-отключения.
+  Criterion используется как статистический профайлер: каждый bench-прогон
+  соответствует серии замеров с устранением вариаций, что даёт воспроизводимый
+  профиль горячих путей.
+
+---
+
+## Горячие функции (замеры ПОСЛЕ оптимизации, cargo bench --bench criterion)
+
+  slow_dedup_broken       ~63 µs / call       [HOT — основная нагрузка]
+  sum_even_broken         ~6.6 µs / call
+  slow_fib_broken         ~13 ns / call       [холодный путь после O(n) оптимизации]
+
+## Горячие функции ДО оптимизации (cargo bench --bench broken_before)
+
+  slow_dedup_BEFORE       ~5 400 µs / call    [HOT — O(n²·log n), ~86x медленнее]
+  sum_even_BEFORE         ~6.6 µs / call      [без изменений — фикс UB, не алгоритм]
+  slow_fib_BEFORE (n=20)  optimizer constant-folded (LLVM), реальная O(2^n) рекурсия
+
+---
+
+## Анализ узких мест
+
+### 1. slow_dedup — главный узкий участок
+
+  До (algo.rs, строки 3–15, версия с багом):
+    fn broken_dedup(values: &[u64]) -> Vec<u64> {
+        let mut out = Vec::new();
+        for &v in values {
+            if !out.contains(&v) {   ← O(n) линейный поиск на каждой вставке
+                out.push(v);
+                out.sort_unstable(); ← O(n log n) сортировка на каждой вставке
+            }                         суммарно: O(n² log n)
+        }
+        out
+    }
+
+  После (algo.rs, финальная версия):
+    fn slow_dedup(values: &[u64]) -> Vec<u64> {
+        let mut seen = HashSet::with_capacity(values.len());
+        let mut out  = Vec::with_capacity(values.len());
+        for &v in values {
+            if seen.insert(v) {       ← O(1) амортизировано
+                out.push(v);
+            }
+        }
+        out.sort_unstable();          ← O(n log n) однократно
+        out                           суммарно: O(n log n)
+    }
+
+  Ускорение на 5 000 уникальных / 10 000 элементов: 5.4 ms → 63 µs ≈ 86x
+
+### 2. slow_fib — экспоненциальная рекурсия
+
+  До: O(2^n) рекурсия — для n=32 более 4 млрд вызовов функции.
+  После: O(n) итерация — 32 операции для n=32.
+  Theoretical speedup: ~220 000x (n=32).
+
+### 3. sum_even — UB без изменения сложности
+
+  До: unsafe get_unchecked с off-by-one — O(n), содержит UB.
+  После: safe iterator filter+sum        — O(n), корректна.
+  Время: без изменений (~6.6 µs); выигрыш — корректность, не скорость.
+
+---
+
+## Вывод
+
+Критический горячий путь — slow_dedup (86x замедление из-за O(n² log n)).
+После замены на HashSet это перестаёт быть узким местом.
+slow_fib оптимизирован алгоритмически; sum_even — исправлена безопасность.

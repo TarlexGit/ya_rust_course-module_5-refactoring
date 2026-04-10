@@ -1,0 +1,26 @@
+Верификация broken-app
+======================
+
+## cargo test — 16/16 ok
+Все интеграционные тесты проходят. Детали — в logs.md.
+
+## cargo +nightly miri test — 16/16 ok
+UB не обнаружен. Проверены: off-by-one в sum_even,
+use-after-free в use_after_free, гонка в race_increment.
+
+## ASan (Address Sanitizer) — 16/16 ok
+RUSTFLAGS="-Zsanitizer=address" cargo +nightly test --target aarch64-apple-darwin
+Ошибок памяти не найдено. Детали — в logs.md.
+
+## TSan (Thread Sanitizer)
+RUSTFLAGS="-Zsanitizer=thread" cargo +nightly test -Z build-std --target aarch64-apple-darwin
+Требует -Z build-std из-за ABI mismatch с criterion на macOS.
+Результат прогона — в logs.md (секция TSan).
+
+## Valgrind — не запускался
+Homebrew: «valgrind: Linux is required for this software» — формула ограничена Linux.
+Замена: Miri (UB) + ASan (утечки/доступ) — оба показали чистые результаты.
+
+## cargo bench — горячие точки и сравнение до/после
+Criterion: slow_dedup 5.4 ms → 63 µs (~86x).
+Детали — artifacts/criterion_before.txt и artifacts/profile.txt.

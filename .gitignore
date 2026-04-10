@@ -1,0 +1,24 @@
+
+# Артефакты сборки Rust
+/target
+broken-app/target
+reference-app/target
+
+# Lockfile (опционально: убрать комментарий если не нужен в репо)
+# Cargo.lock
+
+# Временные файлы редактора
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Flamegraph / perf артефакты
+perf.data
+perf.data.old
+flamegraph.svg
+
+task.md
+check.md

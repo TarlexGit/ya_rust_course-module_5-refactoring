@@ -1,0 +1,62 @@
+Бенчмарки ПОСЛЕ оптимизации
+============================
+
+Для получения точных замеров выполните:
+  cargo bench --bench baseline    # harness=false, stdout
+  cargo bench --bench criterion   # criterion с CSV/HTML
+
+---
+
+## Анализ ускорения по каждой функции
+
+### sum_even (50_000 элементов)
+До:   unsafe get_unchecked с off-by-one — O(n), содержит UB
+После: safe iterator filter+sum          — O(n), корректна и безопасна
+Сложность: O(n) → O(n), константное ускорение ~1x (нет UB-штрафа)
+Главный выигрыш: устранение UB, а не скорость.
+
+### slow_fib(32)
+До:   рекурсия без мемоизации — O(2^n) ≈ 7_049_154 вызовов для n=32
+После: итерация               — O(n) = 32 операции для n=32
+Теоретическое ускорение: 7_049_154 / 32 ≈ 220_000x
+Ожидаемое время до:   ~100–500 мс
+Ожидаемое время после: < 1 мкс
+
+### slow_dedup(5_000 уникальных, 10_000 всего)
+До:   O(n²) вложенный поиск + sort_unstable на каждой вставке → O(n² log n)
+После: HashSet O(n) + однократный sort_unstable в конце → O(n log n)
+Теоретическое ускорение для n=5_000: ~5_000x (без учёта сортировки)
+Ожидаемое время до:   100–500 мс
+Ожидаемое время после: < 1 мс
+
+---
+
+## Запуск бенчмарков вручную
+
+```
+cd broken-app
+
+# Простые замеры (stdout)
+cargo bench --bench baseline
+
+# Criterion с HTML-отчётом (target/criterion/)
+cargo bench --bench criterion
+```
+
+Результаты criterion сохраняются в:
+  broken-app/target/criterion/
+
+---
+
+## Итоговая сводка по исправленным дефектам
+
+| # | Дефект                          | Тип             | Исправление                        |
+|---|----------------------------------|-----------------|-------------------------------------|
+| 1 | sum_even off-by-one              | UB (unsafe)     | safe iterator filter+sum            |
+| 2 | leak_buffer утечка               | Утечка памяти   | safe iter без Box::into_raw         |
+| 3 | normalize не убирает \t \n       | Логика          | split_whitespace()                  |
+| 4 | average_positive делит на всех   | Логика          | filter positives, len positives     |
+| 5 | use_after_free UB                | UB (unsafe)     | убрано обращение к *raw после drop  |
+| 6 | slow_dedup O(n²)                 | Производительн. | HashSet O(n) + однократный sort     |
+| 7 | slow_fib O(2^n)                  | Производительн. | итеративный O(n)                    |
+| 8 | concurrency data race            | Гонка данных    | AtomicU64 с SeqCst                  |

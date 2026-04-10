@@ -1,0 +1,6 @@
+[workspace]
+members = [
+    "broken-app",
+    "reference-app",
+]
+resolver = "2"
